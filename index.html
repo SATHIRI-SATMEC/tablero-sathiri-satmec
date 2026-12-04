@@ -215,8 +215,15 @@ body.ro .needs-write{display:none!important}
 /* Personal */
 .plist{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .prow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;width:100%;background:none;border:0;text-align:left;cursor:pointer}
-.prow+.prow{border-top:1px solid var(--line)}
+.pitem{display:flex;align-items:stretch;min-width:0}
+.pitem+.pitem{border-top:1px solid var(--line)}
+.pitem .prow{flex:1 1 auto;min-width:0}
 .prow:hover{background:var(--bg)}
+.wa{display:flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;padding:0 14px;border-left:1px solid var(--line);color:var(--good);font-weight:600;font-size:.88rem;text-decoration:none;background:none}
+.wa:hover{background:var(--good-soft)}
+.wa svg{width:18px;height:18px;flex:0 0 auto}
+.btn.wa-btn{color:var(--good);border-color:var(--good)}
+.btn.wa-btn svg{width:18px;height:18px}
 .av{width:38px;height:38px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:700;font-size:.9rem}
 .prow.off .av{background:var(--surface-2);color:var(--ink-2)}
 .pname{font-weight:600;overflow-wrap:anywhere}
@@ -296,6 +303,8 @@ dialog::backdrop{background:var(--scrim)}
   .rdate{padding-right:10px}
   .rd{font-size:1.7rem}
   .info{grid-template-columns:minmax(0,1fr)}
+  .wa{flex-direction:column;gap:3px;padding:0 8px;font-size:.68rem}
+  .prow{gap:10px;padding:12px}
 }
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
@@ -358,7 +367,8 @@ var MES3=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic
 var RO_MSG='Puedes ver todo, pero no guardar cambios. Pide al gerente que te comparta la app como editor.';
 var API_URL='https://script.google.com/macros/s/AKfycbzkH7NiMOSos7CJ7_0hScc-mJZhW9EaR_C2crlHyTcKPql4vnWFB6Xk3eCrtgq-9ORBXg/exec'; /* pega aquí, entre las comillas, el enlace de la aplicación web de Apps Script (termina en /exec) */
 var session={pin:''};try{session.pin=localStorage.getItem('tablero.pin')||sessionStorage.getItem('tablero.pin')||''}catch(e){}
-var APP_V='2026-11-17d';
+var APP_V='2026-12-04a';
+var APP_URL='https://sathiri-satmec.github.io/tablero-sathiri-satmec/';
 var sync={pend:0,reconcile:false,refreshing:false,last:0,off:false,fromCache:false};
 var CHECK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12.5l4 4 8-9"/></svg>';
 var PLUS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
@@ -609,14 +619,52 @@ function vBitacora(){
   return h;
 }
 
+/* ---------- enviar tareas por WhatsApp ---------- */
+var SEND='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>';
+/* Número para WhatsApp: 0991234567 → 593991234567. Si no hay número válido, WhatsApp deja elegir el contacto. */
+function waNum(t){
+  var d=String(t||'').replace(/\D/g,'');
+  if(d.indexOf('00')===0)d=d.slice(2);
+  if(d.length===10&&d.charAt(0)==='0')d='593'+d.slice(1);
+  else if(d.length===9&&d.charAt(0)==='9')d='593'+d;
+  return d.length>=11&&d.length<=15?d:'';
+}
+function primerNombre(n){var s=String(n||'').trim().split(/\s+/)[0]||'';return s.charAt(0).toUpperCase()+s.slice(1).toLowerCase()}
+function fechaMsg(s){var d=parse(s);return DIAS[d.getDay()]+' '+d.getDate()+' de '+MESES[d.getMonth()]}
+function abiertasDe(pid){var out=[];st.tareas.forEach(function(x){if(x.responsableId===pid&&x.estado!=='Terminada')out.push(x)});return out}
+function waMsg(p){
+  var t=today(),pid=p.id,mias=abiertasDe(pid),ids={};
+  mias.forEach(function(x){ids[x.id]=1});
+  var top=mias.filter(function(x){return !(x.padreId&&ids[x.padreId])}).sort(byVence);
+  var L=['Hola '+primerNombre(p.nombre)+', estas son tus tareas pendientes:',''];
+  top.slice(0,30).forEach(function(x,i){
+    var ex=[];
+    if(x.vence)ex.push(x.vence<t?'atrasada, vencía el '+fechaMsg(x.vence):x.vence===t?'vence hoy':'vence el '+fechaMsg(x.vence));
+    if(x.prioridad==='Alta')ex.push('prioridad alta');
+    if(x.estado==='En proceso')ex.push('ya en proceso');
+    L.push('*'+(i+1)+'.* '+x.titulo+(ex.length?' ('+ex.join(', ')+')':''));
+    if(x.padreId){var pp=st.tareas.get(x.padreId);if(pp)L.push('    Parte de: '+pp.titulo)}
+    if(x.detalle)L.push('    '+String(x.detalle).replace(/\s+/g,' ').slice(0,300));
+    subsDe(x.id).filter(function(s){return s.estado!=='Terminada'&&(s.responsableId===pid||!s.responsableId)}).forEach(function(s){
+      L.push('    - '+s.titulo+(s.vence&&s.vence<t?' (atrasada)':''));
+    });
+  });
+  if(top.length>30)L.push('… y '+plural(top.length-30,'tarea más','tareas más')+'.');
+  L.push('','Cuando avances, márcalo en la app: toca el círculo de cada tarea (un toque = en proceso, dos toques = terminada).',APP_URL);
+  return L.join('\n');
+}
+function waHref(p){return 'https://wa.me/'+waNum(p.telefono)+'?text='+encodeURIComponent(waMsg(p))}
+function waTitle(p){return waNum(p.telefono)?'Abrir WhatsApp con '+p.nombre+' y sus tareas pendientes':'Abrir WhatsApp con sus tareas pendientes (no tiene celular guardado: eliges el contacto en WhatsApp)'}
+
 function vPersonal(){
   if(!full())return '<div class="vhead"><h1>Personal</h1></div>'+emptyBox('Esta sección la maneja la gerencia.');
   var t=today(),ps=personas(false).filter(persInCo);
   function counts(pid){var o=0,l=0;st.tareas.forEach(function(x){if(x.responsableId===pid&&x.estado!=='Terminada'){o++;if(x.vence&&x.vence<t)l++}});return{o:o,l:l}}
   function row(p){var c=counts(p.id);
-    return '<button type="button" class="prow'+(p.activo?'':' off')+'" data-act="edit-persona" data-id="'+esc(p.id)+'"><span class="av" aria-hidden="true">'+esc(initials(p.nombre))+'</span>'+
+    var wa=(c.o&&p.activo&&!p._pend)?'<a class="wa" href="'+esc(waHref(p))+'" target="_blank" rel="noopener" title="'+esc(waTitle(p))+'" aria-label="Enviar a '+esc(p.nombre)+' sus tareas por WhatsApp">'+SEND+'<span class="wl">WhatsApp</span></a>':'';
+    return '<div class="pitem"><button type="button" class="prow'+(p.activo?'':' off')+'" data-act="edit-persona" data-id="'+esc(p.id)+'"><span class="av" aria-hidden="true">'+esc(initials(p.nombre))+'</span>'+
       '<span style="min-width:0"><span class="pname">'+esc(p.nombre)+'</span>'+(p._pend?' '+chip('Guardando…','pend'):'')+'<br><span class="pcargo">'+esc(p.cargo||(p.tipo==='Obra'?'Residente de obra':'Personal administrativo'))+'</span>'+(p.telefono?'<br><span class="ptel">'+esc(p.telefono)+'</span>':'')+'</span>'+
-      '<span class="pchips">'+(p.empresa==='Ambas'?chip('Las dos'):coChip(p.empresa))+(p.vistaCompleta?chip('Vista completa','acc'):'')+(c.o?chip(plural(c.o,'abierta','abiertas')):chip('Sin tareas'))+(c.l?chip(plural(c.l,'atrasada','atrasadas'),'bad'):'')+'</span></button>'}
+      '<span class="pchips">'+(p.empresa==='Ambas'?chip('Las dos'):coChip(p.empresa))+(p.vistaCompleta?chip('Vista completa','acc'):'')+(c.o?chip(plural(c.o,'abierta','abiertas')):chip('Sin tareas'))+(c.l?chip(plural(c.l,'atrasada','atrasadas'),'bad'):'')+'</span></button>'+wa+'</div>'}
   var of=ps.filter(function(p){return p.activo&&p.tipo==='Oficina'}),ob=ps.filter(function(p){return p.activo&&p.tipo==='Obra'}),off=ps.filter(function(p){return !p.activo});
   var h='<div class="vhead"><h1>Personal<span class="count">'+(of.length+ob.length)+' activos</span></h1>'+newBtn('new-persona','Agregar persona')+'</div>';
   if(!ps.length)return h+emptyBox(loading()?'Cargando personal…':'Agrega al personal administrativo y a los residentes de obra para poder asignarles tareas.');
@@ -963,11 +1011,12 @@ function dlgPersona(id){
     radios('Dónde trabaja','ptipo',['Oficina','Obra'],v.tipo)+
     radios('Empresa','pemp',['SATHIRI','SATMEC','Las dos'],v.empresa==='Ambas'?'Las dos':v.empresa)+
     '<div class="row2">'+field('Cargo','<input id="p-cargo" name="cargo" maxlength="120" value="'+esc(v.cargo)+'" placeholder="Ej.: Residente de obra, Asistente contable">')+
-    field('Teléfono (opcional)','<input id="p-tel" name="tel" maxlength="40" inputmode="tel" value="'+esc(v.telefono)+'">')+'</div>'+
+    field('Celular para WhatsApp (opcional)','<input id="p-tel" name="tel" maxlength="40" inputmode="tel" placeholder="Ej.: 0991234567" value="'+esc(v.telefono)+'">')+'</div>'+
+    (id&&open&&v.activo?'<div class="allok" style="background:var(--good-soft)"><p>Tiene '+plural(open,'tarea pendiente','tareas pendientes')+'.'+(waNum(v.telefono)?'':' Sin celular guardado: al enviar, eliges el contacto en WhatsApp.')+'</p><a class="btn wa-btn" href="'+esc(waHref(v))+'" target="_blank" rel="noopener">'+SEND+'Enviar sus tareas por WhatsApp</a></div>':'')+
     '<label class="chk big"><input type="checkbox" id="p-vista" name="vista"'+(v.vistaCompleta?' checked':'')+'> Vista completa: ve todas las obras y tareas, no solo las suyas</label>'+
     '<p class="hint" style="margin:0">El PIN de cada persona está en la hoja de Google, pestaña Personal. Al agregar a alguien, su PIN se crea solo.</p>'+
     (id?'<label class="chk big"><input type="checkbox" id="p-activo" name="activo"'+(v.activo?' checked':'')+'> Activo (desmárcalo si ya no trabaja con ustedes)</label>':'')+
-    (id&&open?'<p class="hint" style="margin:0">Tiene '+plural(open,'tarea abierta','tareas abiertas')+'.</p>':'')+
+    (id&&open&&!v.activo?'<p class="hint" style="margin:0">Tiene '+plural(open,'tarea abierta','tareas abiertas')+'.</p>':'')+
     '</div>'+foot(id?delZone('personal',id,open?'Tiene '+plural(open,'tarea abierta','tareas abiertas')+' que quedarán sin nombre. Mejor márcala como inactiva. ¿Eliminar de todas formas?':'¿Eliminar a esta persona? No se puede deshacer.'):'')+'</form>',id?'Editar persona':'Agregar persona');
 }
 async function submitPersona(f){
